@@ -28,17 +28,17 @@
     "prepare": "husky"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
-    "@commitlint/types": "^21.2.3",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@commitlint/types": "^21.3.0",
     "@eslint/js": "^10.0.1",
-    "@puppeteer/browsers": "^3.2.7",
-    "@types/chrome": "^0.3.7",
-    "@types/node": "^22.20.5",
+    "@puppeteer/browsers": "^3.3.0",
+    "@types/chrome": "^0.3.9",
+    "@types/node": "^22.20.7",
     "@types/pngjs": "^6.0.5",
     "@typescript/native": "npm:typescript@^7.0.2",
     "esbuild": "^0.28.2",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
@@ -46,11 +46,11 @@
     "markdownlint-cli2": "^0.24.2",
     "pngjs": "^7.0.0",
     "prettier": "^3.10.1",
-    "puppeteer-core": "^25.18.1",
-    "sharp": "^0.35.5",
+    "puppeteer-core": "^25.19.0",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.73.0",
-    "vitest": "^5.1.1"
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
   }
 }
