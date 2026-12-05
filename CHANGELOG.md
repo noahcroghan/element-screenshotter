@@ -6,6 +6,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 Changes since the last release.
 
+### Fixed
+
+- **Save full page** captured only one screen in apps like Gmail or Slack, where a panel scrolls instead of the page. It now captures the whole panel.
+
 ## [1.2.0] - 2026-11-18
 
 A highlight that slides from one element to the next like the Zen browser's, a Reset defaults button, and the page dimmed like Firefox.

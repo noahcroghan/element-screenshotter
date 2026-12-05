@@ -203,6 +203,37 @@ export function planTiles(
   return rows.flatMap((rowTop) => columns.map((columnLeft) => ({ x: columnLeft, y: rowTop })));
 }
 
+/** The smallest share of the viewport a main scroller covers. */
+export const MIN_MAIN_SCROLLER_SHARE = 0.25;
+
+/**
+ * Which of `boxes` (the scrollports of inner scrollers, in viewport
+ * coordinates) scrolls in place of the page, or -1 if none does: the
+ * largest one that is wholly on screen and covers at least a quarter of the
+ * viewport. Part of a scroller that sticks out of the viewport could never be
+ * captured, and small ones (a menu, a code block) aren't the page. A
+ * pixel of overhang is forgiven, as box edges can be fractional.
+ */
+export function pickMainScroller(boxes: Rect[], viewport: Rect): number {
+  const area = (rect: Rect) => width(rect) * height(rect);
+  const minArea = area(viewport) * MIN_MAIN_SCROLLER_SHARE;
+  const screen = {
+    left: viewport.left - 1,
+    top: viewport.top - 1,
+    right: viewport.right + 1,
+    bottom: viewport.bottom + 1,
+  };
+  return boxes.reduce(
+    (best, box, index) =>
+      contains(screen, box) &&
+      area(box) >= minArea &&
+      (best < 0 || area(box) > area(boxes[best] ?? box))
+        ? index
+        : best,
+    -1,
+  );
+}
+
 /**
  * Canvas limits. These match Firefox (`MAX_CAPTURE_DIMENSION` and its
  * documented area limit). They are also safely inside Chromium's own canvas

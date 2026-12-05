@@ -7,6 +7,7 @@ import {
   intersect,
   MAX_CAPTURE_AREA,
   MAX_CAPTURE_DIMENSION,
+  pickMainScroller,
   planTiles,
   scrollStops,
   shiftInto,
@@ -132,6 +133,35 @@ describe('edge anchors', () => {
       right: 1000,
       bottom: 90,
     });
+  });
+});
+
+describe('pickMainScroller', () => {
+  const viewport = { left: 0, top: 0, right: 1000, bottom: 800 };
+  const panel = { left: 200, top: 60, right: 1000, bottom: 800 };
+
+  test('picks the largest scroller', () => {
+    const sidebar = { left: 0, top: 60, right: 200, bottom: 800 };
+    expect(pickMainScroller([sidebar, panel], viewport)).toBe(1);
+  });
+
+  test('finds none among none', () => {
+    expect(pickMainScroller([], viewport)).toBe(-1);
+  });
+
+  test('ignores scrollers under a quarter of the viewport', () => {
+    const menu = { left: 0, top: 0, right: 500, bottom: 399 };
+    expect(pickMainScroller([menu], viewport)).toBe(-1);
+    expect(pickMainScroller([{ ...menu, bottom: 400 }], viewport)).toBe(0);
+  });
+
+  test('ignores scrollers that stick out of the viewport, but forgives a pixel', () => {
+    expect(pickMainScroller([{ ...panel, bottom: 900 }], viewport)).toBe(-1);
+    expect(pickMainScroller([{ ...panel, right: 1000.5 }], viewport)).toBe(0);
+  });
+
+  test('keeps the first of two equal scrollers, the outer one', () => {
+    expect(pickMainScroller([panel, { ...panel }], viewport)).toBe(0);
   });
 });
 

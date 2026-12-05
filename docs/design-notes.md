@@ -83,6 +83,20 @@ and stitching tiles (`src/content/capture.ts`):
   page that keeps moving fails the capture after 5 tries. We don't set
   `overflow: hidden` on the root: it removes the scrollbar and can change
   the layout under the tiles.
+- **Inner scrollers.** In apps like Gmail or Slack the document doesn't
+  scroll; a panel inside it does. When the document has no vertical scroll
+  range, "Full page" looks for that panel (`findMainScroller` in
+  `src/content/page.ts`): an element with `overflow` `auto` or `scroll` and
+  content taller than its box, wholly on screen, and covering at least a
+  quarter of the viewport. The largest wins. The capture then scrolls the
+  panel instead of the window and saves just its content, without the app's
+  header and sidebar around it. The panel's scroll position is restored
+  afterwards. Firefox sizes the full page from the document only, so it
+  saves one screen here. Only the top document's light DOM is searched, and
+  element and region captures inside a panel still scroll the window only.
+  Panels that load more content as they scroll are measured once, at the
+  start. Content added above the visible part moves the scroll position
+  (scroll anchoring), so the tile is taken again, as with a scrollbar drag.
 - If the region already starts on screen, the first tile is taken at the
   user's current scroll position. What they saw is captured as they saw it.
 - `position: fixed` and `sticky` elements would repeat on every tile. The
@@ -215,7 +229,7 @@ Most of these were decided up front, and each one can be changed.
 | Default shortcut | `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS)                                       | Same as Firefox. Chrome silently skips it if another extension already uses it.                                                                                                                                                          |
 | Clipboard        | `navigator.clipboard.write` in the content script                             | Fails on plain `http://` pages (not a secure context). Download still works there, and the user gets a clear message.                                                                                                                    |
 | Scope            | Top frame only                                                                | Same-origin iframes are pierced. Cross-origin iframes can only be captured as a whole rectangle.                                                                                                                                         |
-| Inner scrollers  | Not stitched                                                                  | "Full page" scrolls the window only. Apps that scroll an inner `<div>` capture just the viewport, as in Firefox.                                                                                                                         |
+| Inner scrollers  | Stitched for "Full page" only                                                 | When the document doesn't scroll, "Full page" saves the largest panel that does. Firefox saves one screen there. Element and region captures inside such a panel still scroll the window only.                                           |
 | Restricted pages | Not supported                                                                 | `chrome://`, the Web Store, other extensions' pages and the PDF viewer can't be scripted. The toolbar badge shows an error.                                                                                                              |
 | Browser support  | Chromium 116+                                                                 | Needs `runtime.getContexts`, popover, and `offscreen`. Tested on Helium (Chromium 156).                                                                                                                                                  |
 | Distribution     | Chrome Web Store; GitHub releases (zip), loaded unpacked                      | Store listing text is in docs/web-store-listing.md. Each release zip is uploaded to the store as a draft and submitted by hand.                                                                                                          |

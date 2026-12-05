@@ -58,7 +58,14 @@ import {
   download,
 } from './output';
 import css from './overlay.css';
-import { afterPaint, measurePage, viewportRect, type PageMetrics } from './page';
+import {
+  afterPaint,
+  findMainScroller,
+  measurePage,
+  measureScroller,
+  viewportRect,
+  type PageMetrics,
+} from './page';
 import { hideToast, showToast } from './toast';
 
 type State =
@@ -1339,6 +1346,7 @@ export class Overlay {
     region: Rect,
     keep: Element | null,
     fixedElements: 'first-tile' | 'as-seen',
+    scroller: HTMLElement | null = null,
   ): Promise<CaptureResult> {
     hideToast();
     this.#setState('capturing');
@@ -1346,6 +1354,7 @@ export class Overlay {
     try {
       return await captureRegion({
         region,
+        scroller,
         keep,
         fixedElements,
         ignore: [this.host],
@@ -1400,9 +1409,17 @@ export class Overlay {
 
   async #captureForPreview(kind: 'visible' | 'fullpage') {
     const metrics = measurePage();
-    const region = kind === 'visible' ? viewportRect(metrics) : metrics.bounds;
+    // When the page doesn't scroll but a panel in it does, the full page is
+    // that panel's content.
+    const scroller = kind === 'fullpage' ? findMainScroller() : null;
+    const region =
+      kind === 'visible'
+        ? viewportRect(metrics)
+        : scroller
+          ? measureScroller(scroller).bounds
+          : metrics.bounds;
     try {
-      const result = await this.#capture(region, null, 'first-tile');
+      const result = await this.#capture(region, null, 'first-tile', scroller);
       this.#previewResult = result;
       this.#setState('preview');
       this.#drawPreview(result.canvas);

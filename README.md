@@ -64,7 +64,7 @@ Click outside the selection, or press `Esc`, to start over.
 While the overlay is showing, use the buttons in the top-right corner:
 
 - **Save visible** captures what's on screen right now.
-- **Save full page** captures the full page, scrolling through it automatically.
+- **Save full page** captures the full page, scrolling through it automatically. In apps like Gmail or Slack, where the page stays put and a panel scrolls instead, it captures that panel's whole content.
 
 A preview opens with **Copy**, **Download**, **Retry**, and **Cancel**.
 

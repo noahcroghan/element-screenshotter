@@ -10,12 +10,14 @@ import {
   readClipboardPng,
   readPng,
   sleep,
+  type Image,
   type Rect,
 } from './harness';
 
 const BLUE: [number, number, number] = [0, 0, 255];
 const CYAN: [number, number, number] = [0, 255, 255];
 const ORANGE: [number, number, number] = [255, 128, 0];
+const PURPLE: [number, number, number] = [128, 0, 128];
 const WHITE: [number, number, number] = [255, 255, 255];
 
 let harness: Harness;
@@ -226,18 +228,83 @@ describe('visible and full page', () => {
 
   /** Save the full page of bands.html and check that every band is where it belongs. */
   async function expectBands() {
+    const img = await saveFullPage();
+    expectBandsIn(img);
+  }
+
+  async function saveFullPage(): Promise<Image> {
     await harness.waitForState(page, 'preview', 60_000);
     await accel('s');
-    const img = await readPng(await harness.nextDownload(60_000));
+    return readPng(await harness.nextDownload(60_000));
+  }
+
+  /** Check every band below CSS pixel `from` in a full page capture of the bands. */
+  function expectBandsIn(img: Image, from = 0) {
     expect(img.height).toBe(Math.round(3200 * dpr));
     for (const [index, colour] of BANDS.entries()) {
       // Rows on a band edge can blend at fractional scales, so stay 2 px clear.
-      for (let pageY = index * 400 + 2; pageY < (index + 1) * 400 - 2; pageY += 5) {
+      const top = Math.max(index * 400, from) + 2;
+      for (let pageY = top; pageY < (index + 1) * 400 - 2; pageY += 5) {
         const px = img.pixel(img.width / 2, pageY * dpr);
         expect(near(px, colour), `y=${pageY}: ${px.join(',')}`).toBe(true);
       }
     }
   }
+
+  const scrollerTop = () =>
+    page.evaluate(() => document.getElementById('scroller')?.scrollTop ?? Number.NaN);
+
+  test('Save full page captures a panel that scrolls instead of the page', async () => {
+    await open('scroller.html');
+    await page.evaluate(() => {
+      document.getElementById('scroller')?.scrollTo(0, 500);
+    });
+    await harness.start(page);
+    await harness.clickPanel(page, 'fullpage');
+    const img = await saveFullPage();
+    const panelWidth = await page.evaluate(
+      () => document.getElementById('scroller')?.clientWidth ?? 0,
+    );
+    // Just the panel's content: no header or sidebar.
+    expect(img.width).toBe(Math.round(panelWidth * dpr));
+    // The sticky bar is captured at the top, as seen, and nowhere else.
+    expect(near(img.pixel(img.width / 2, 20 * dpr), PURPLE)).toBe(true);
+    expectBandsIn(img, 40);
+    expect(await scrollerTop()).toBe(500);
+  });
+
+  test('a tile is taken again if the panel scrolls during a full page capture', async () => {
+    await open('scroller.html');
+    await harness.start(page);
+    await harness.clickPanel(page, 'fullpage');
+    for (let count = 0; count < 3; count++) {
+      await sleep(300);
+      expect((await harness.snapshot(page))?.state).toBe('capturing');
+      await page.evaluate(() => {
+        document.getElementById('scroller')?.scrollBy(0, 150);
+      });
+    }
+    expectBandsIn(await saveFullPage(), 40);
+    expect(await scrollerTop()).toBe(0);
+  });
+
+  test('a small panel that scrolls is not taken for the page', async () => {
+    await open('scroller.html');
+    await page.evaluate(() => {
+      document.getElementById('scroller')?.style.setProperty('height', '150px');
+      document.getElementById('scroller')?.style.setProperty('align-self', 'start');
+    });
+    await harness.start(page);
+    await harness.clickPanel(page, 'fullpage');
+    const img = await saveFullPage();
+    const [vw, vh] = await page.evaluate(() => [
+      document.documentElement.clientWidth,
+      document.documentElement.clientHeight,
+    ]);
+    expect(img.width).toBe(Math.round((vw ?? 0) * dpr));
+    expect(img.height).toBe(Math.round((vh ?? 0) * dpr));
+    expect(await scrollerTop()).toBe(0);
+  });
 
   test('the wheel cannot scroll the page during a full page capture', async () => {
     await open('bands.html');

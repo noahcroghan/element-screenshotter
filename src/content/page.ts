@@ -1,4 +1,4 @@
-import type { Rect, ScrollRange } from '../shared/geometry';
+import { pickMainScroller, type Rect, type ScrollRange } from '../shared/geometry';
 
 /**
  * A snapshot of the scroll geometry of the top-level document, or of an
@@ -82,6 +82,26 @@ export function scrollportRect(element: Element): Rect {
   const left = box.left + element.clientLeft;
   const top = box.top + element.clientTop;
   return { left, top, right: left + element.clientWidth, bottom: top + element.clientHeight };
+}
+
+/**
+ * The element that scrolls in place of the page, as in apps like Gmail or
+ * Slack, or null. Only looked for when the document itself doesn't scroll.
+ * See docs/design-notes.md, "Capturing pixels".
+ */
+export function findMainScroller(): HTMLElement | null {
+  const page = measurePage();
+  // Allow for a rounding error.
+  if (page.range.maxY - page.range.minY > 1) return null;
+  const candidates = Array.from(document.querySelectorAll('*')).filter(
+    (element): element is HTMLElement =>
+      element instanceof HTMLElement &&
+      element.scrollHeight > element.clientHeight + 1 &&
+      ['auto', 'scroll'].includes(getComputedStyle(element).overflowY),
+  );
+  const viewport = { left: 0, top: 0, right: page.clientWidth, bottom: page.clientHeight };
+  const index = pickMainScroller(candidates.map(scrollportRect), viewport);
+  return candidates[index] ?? null;
 }
 
 /** The visible viewport in page coordinates. */
