@@ -1,6 +1,10 @@
 import type { Rect, ScrollRange } from '../shared/geometry';
 
-/** A snapshot of the top-level document's scroll geometry, in CSS pixels. */
+/**
+ * A snapshot of the scroll geometry of the top-level document, or of an
+ * element that scrolls (then in the element's content coordinates), in CSS
+ * pixels.
+ */
 export interface PageMetrics {
   /** Viewport size excluding scrollbars. */
   clientWidth: number;
@@ -23,19 +27,42 @@ export function measurePage(win: Window = window): PageMetrics {
   const clientWidth = box.clientWidth || win.innerWidth;
   const clientHeight = box.clientHeight || win.innerHeight;
   const root = doc.scrollingElement ?? doc.documentElement;
-  const scrollWidth = Math.max(root.scrollWidth, clientWidth);
-  const scrollHeight = Math.max(root.scrollHeight, clientHeight);
+  return metrics(
+    { width: clientWidth, height: clientHeight },
+    { width: root.scrollWidth, height: root.scrollHeight },
+    { x: win.scrollX, y: win.scrollY },
+    win.getComputedStyle(doc.documentElement).direction === 'rtl',
+  );
+}
 
-  // In right-to-left documents Chromium uses negative horizontal offsets:
-  // scrollX runs from -(scrollWidth - clientWidth) up to 0.
-  const rtl = win.getComputedStyle(doc.documentElement).direction === 'rtl';
+/** Like measurePage, for an element that scrolls, in its content coordinates. */
+export function measureScroller(element: HTMLElement): PageMetrics {
+  return metrics(
+    { width: element.clientWidth, height: element.clientHeight },
+    { width: element.scrollWidth, height: element.scrollHeight },
+    { x: element.scrollLeft, y: element.scrollTop },
+    getComputedStyle(element).direction === 'rtl',
+  );
+}
+
+function metrics(
+  client: { width: number; height: number },
+  scroll: { width: number; height: number },
+  position: { x: number; y: number },
+  rtl: boolean,
+): PageMetrics {
+  const { width: clientWidth, height: clientHeight } = client;
+  const scrollWidth = Math.max(scroll.width, clientWidth);
+  const scrollHeight = Math.max(scroll.height, clientHeight);
+  // Right to left, Chromium uses negative horizontal offsets: scrollX runs
+  // from -(scrollWidth - clientWidth) up to 0.
   const minX = rtl ? clientWidth - scrollWidth : 0;
 
   return {
     clientWidth,
     clientHeight,
-    scrollX: win.scrollX,
-    scrollY: win.scrollY,
+    scrollX: position.x,
+    scrollY: position.y,
     bounds: { left: minX, top: 0, right: minX + scrollWidth, bottom: scrollHeight },
     range: {
       minX,
@@ -44,6 +71,17 @@ export function measurePage(win: Window = window): PageMetrics {
       maxY: scrollHeight - clientHeight,
     },
   };
+}
+
+/**
+ * The box an element's content scrolls in (inside its borders and
+ * scrollbars), in viewport coordinates.
+ */
+export function scrollportRect(element: Element): Rect {
+  const box = element.getBoundingClientRect();
+  const left = box.left + element.clientLeft;
+  const top = box.top + element.clientTop;
+  return { left, top, right: left + element.clientWidth, bottom: top + element.clientHeight };
 }
 
 /** The visible viewport in page coordinates. */

@@ -1,7 +1,7 @@
 /**
- * Capture an arbitrary page region by scrolling the window and stitching
- * `captureVisibleTab` tiles onto a canvas. See docs/design-notes.md, "Capturing
- * pixels".
+ * Capture an arbitrary page region by scrolling the window (or an element
+ * that scrolls in place of the page) and stitching `captureVisibleTab` tiles
+ * onto a canvas. See docs/design-notes.md, "Capturing pixels".
  */
 
 import { dataUrlToBlob } from '../shared/bytes';
@@ -19,11 +19,20 @@ import {
   type Point,
   type Rect,
 } from '../shared/geometry';
-import { afterPaint, measurePage, viewportRect, type PageMetrics } from './page';
+import {
+  afterPaint,
+  measurePage,
+  measureScroller,
+  scrollportRect,
+  viewportRect,
+  type PageMetrics,
+} from './page';
 
 export interface CaptureOptions {
-  /** Region to capture, in page coordinates. */
+  /** Region to capture, in page coordinates, or in `scroller`'s content coordinates. */
   region: Rect;
+  /** Scroll this element instead of the window. It must be wholly on screen. */
+  scroller?: HTMLElement | null;
   /**
    * What to do with `position: fixed` / `sticky` elements when stitching
    * several tiles, so headers and toolbars do not repeat:
@@ -59,7 +68,8 @@ interface Output {
 }
 
 export async function captureRegion(opts: CaptureOptions): Promise<CaptureResult> {
-  const metrics = measurePage();
+  const target = opts.scroller ? elementTarget(opts.scroller) : windowTarget();
+  const { metrics } = target;
   const region = clampRect(roundRect(opts.region), metrics.bounds);
   if (isEmpty(region)) throw new Error('The selected region is empty');
 
@@ -75,7 +85,7 @@ export async function captureRegion(opts: CaptureOptions): Promise<CaptureResult
   const firstIsAsSeen =
     !!firstTile && firstTile.x === metrics.scrollX && firstTile.y === metrics.scrollY;
 
-  const scrollGuard = new ScrollGuard();
+  const scrollGuard = new ScrollGuard(target);
   const hider = new FixedElementHider(opts.keep ?? null, opts.ignore ?? []);
   let output: Output | null = null;
   try {
@@ -85,7 +95,7 @@ export async function captureRegion(opts: CaptureOptions): Promise<CaptureResult
         hider.hide('outside-keep');
       }
       if (index === 1) hider.hide('all');
-      output = await captureTile(opts, metrics, region, tile, output, {
+      output = await captureTile(opts, target, region, tile, output, {
         done: index,
         total: tiles.length,
       });
@@ -102,13 +112,14 @@ export async function captureRegion(opts: CaptureOptions): Promise<CaptureResult
 /** Scroll to one tile, capture it, and draw its part of the region. */
 async function captureTile(
   opts: CaptureOptions,
-  metrics: PageMetrics,
+  target: ScrollTarget,
   region: Rect,
   tile: Point,
   previous: Output | null,
   progress: { done: number; total: number },
 ): Promise<Output> {
-  const { scrolledTo, dataUrl } = await shootTile(opts, tile, progress);
+  const { metrics } = target;
+  const { scrolledTo, dataUrl } = await shootTile(opts, target, tile, progress);
   const bitmap = await createImageBitmap(dataUrlToBlob(dataUrl));
   try {
     const output = previous ?? createOutput(region, captureScale(bitmap.width));
@@ -119,7 +130,7 @@ async function captureTile(
       bottom: scrolledTo.y + metrics.clientHeight,
     };
     const part = intersect(output.region, visible);
-    if (part) drawPart(output, bitmap, part, scrolledTo);
+    if (part) drawPart(output, bitmap, part, scrolledTo, target.origin);
     return output;
   } finally {
     bitmap.close();
@@ -136,23 +147,20 @@ const MAX_TILE_ATTEMPTS = 5;
 /** Scroll to a tile and capture the viewport, again if the page moved meanwhile. */
 async function shootTile(
   opts: CaptureOptions,
+  target: ScrollTarget,
   tile: Point,
   progress: { done: number; total: number },
 ): Promise<{ scrolledTo: Point; dataUrl: string }> {
   for (let attempt = 1; attempt <= MAX_TILE_ATTEMPTS; attempt++) {
-    if (window.scrollX !== tile.x || window.scrollY !== tile.y) {
-      window.scrollTo({ left: tile.x, top: tile.y, behavior: 'instant' });
-    }
+    if (!samePoint(target.position(), tile)) target.scrollTo(tile);
     await afterPaint();
     // Use where the browser actually scrolled to, not where we asked.
-    const scrolledTo = { x: window.scrollX, y: window.scrollY };
+    const scrolledTo = target.position();
     const dataUrl = await opts.captureViewport(progress);
     // The capture is queued, so it can land well after the scroll. If the
     // page moved in between (a scrollbar drag, say), the pixels show some
     // other part of it.
-    if (window.scrollX === scrolledTo.x && window.scrollY === scrolledTo.y) {
-      return { scrolledTo, dataUrl };
-    }
+    if (samePoint(target.position(), scrolledTo)) return { scrolledTo, dataUrl };
   }
   throw new Error('the page kept scrolling');
 }
@@ -178,12 +186,26 @@ function createOutput(region: Rect, scale: number): Output {
   return { canvas, context, scale, region: outputRegion, cropped: size.cropped };
 }
 
-function drawPart(output: Output, bitmap: ImageBitmap, part: Rect, scrolledTo: Point) {
+function samePoint(first: Point, second: Point): boolean {
+  return first.x === second.x && first.y === second.y;
+}
+
+/**
+ * Draw `part` of the region from a tile taken at `scrolledTo`. `origin` is
+ * where the scrolled content's visible box starts in the viewport.
+ */
+function drawPart(
+  output: Output,
+  bitmap: ImageBitmap,
+  part: Rect,
+  scrolledTo: Point,
+  origin: Point,
+) {
   const { scale, region } = output;
   const destX = toDeviceSpan(part.left, part.right, region.left, scale);
   const destY = toDeviceSpan(part.top, part.bottom, region.top, scale);
-  const sourceX = Math.round((part.left - scrolledTo.x) * scale);
-  const sourceY = Math.round((part.top - scrolledTo.y) * scale);
+  const sourceX = Math.round((part.left - scrolledTo.x + origin.x) * scale);
+  const sourceY = Math.round((part.top - scrolledTo.y + origin.y) * scale);
   // At fractional scales the bitmap can be a pixel short of the ideal
   // size. Stretching that last pixel is better than a transparent row.
   const sourceWidth = Math.min(destX.length, bitmap.width - sourceX);
@@ -242,6 +264,45 @@ function restoreStyle(saved: SavedStyle) {
   }
 }
 
+/** What a capture scrolls: the window, or an element that scrolls in place of the page. */
+interface ScrollTarget {
+  /** Measured once, before the first tile. */
+  readonly metrics: PageMetrics;
+  /** Where the visible box of the scrolled content starts, in viewport coordinates. */
+  readonly origin: Point;
+  position(): Point;
+  scrollTo(point: Point): void;
+  /** Elements whose scroll behaviour and snapping are overridden while capturing. */
+  readonly styled: HTMLElement[];
+}
+
+function windowTarget(): ScrollTarget {
+  // document.body can be null (e.g. frameset or SVG documents).
+  const roots: (HTMLElement | null)[] = [document.documentElement, document.body];
+  return {
+    metrics: measurePage(),
+    origin: { x: 0, y: 0 },
+    position: () => ({ x: window.scrollX, y: window.scrollY }),
+    scrollTo: (point) => {
+      window.scrollTo({ left: point.x, top: point.y, behavior: 'instant' });
+    },
+    styled: roots.filter((root) => root !== null),
+  };
+}
+
+function elementTarget(element: HTMLElement): ScrollTarget {
+  const box = scrollportRect(element);
+  return {
+    metrics: measureScroller(element),
+    origin: { x: box.left, y: box.top },
+    position: () => ({ x: element.scrollLeft, y: element.scrollTop }),
+    scrollTo: (point) => {
+      element.scrollTo({ left: point.x, top: point.y, behavior: 'instant' });
+    },
+    styled: [element],
+  };
+}
+
 /**
  * Makes programmatic scrolling instant and exact, keeps the user from
  * scrolling while tiles are taken, and restores the user's position.
@@ -249,12 +310,15 @@ function restoreStyle(saved: SavedStyle) {
 class ScrollGuard {
   #saved: SavedStyle[] = [];
   #listeners: AbortController | null = null;
-  #scrollX = 0;
-  #scrollY = 0;
+  #position: Point = { x: 0, y: 0 };
+  readonly #target: ScrollTarget;
+
+  constructor(target: ScrollTarget) {
+    this.#target = target;
+  }
 
   engage() {
-    this.#scrollX = window.scrollX;
-    this.#scrollY = window.scrollY;
+    this.#position = this.#target.position();
     // The wheel, touch scrolling, and middle-click autoscroll. Keys are
     // already swallowed by the overlay. Dragging the scrollbar can't be
     // stopped this way; captureTile notices it and takes the tile again.
@@ -272,19 +336,15 @@ class ScrollGuard {
       },
       options,
     );
-    // document.body can be null (e.g. frameset or SVG documents).
-    const roots: (HTMLElement | null)[] = [document.documentElement, document.body];
-    this.#saved = roots
-      .filter((root) => root !== null)
-      .map((root) =>
-        overrideStyle(root, { 'scroll-behavior': 'auto', 'scroll-snap-type': 'none' }),
-      );
+    this.#saved = this.#target.styled.map((styled) =>
+      overrideStyle(styled, { 'scroll-behavior': 'auto', 'scroll-snap-type': 'none' }),
+    );
   }
 
   release() {
     this.#listeners?.abort();
     this.#listeners = null;
-    window.scrollTo({ left: this.#scrollX, top: this.#scrollY, behavior: 'instant' });
+    this.#target.scrollTo(this.#position);
     this.#saved.forEach(restoreStyle);
     this.#saved = [];
   }
